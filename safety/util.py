@@ -33,68 +33,49 @@ def read_requirements(fh, resolve=False):
     :param resolve: boolean. resolves referenced files.
     :return: generator
     """
-    is_temp_file = not hasattr(fh, 'name')
-    for num, line in enumerate(iter_lines(fh)):
+    for line in iter_lines(fh):
         line = line.strip()
-        if not line:
-            # skip empty lines
+        
+        # Skip empty lines and comments
+        if not line or line.startswith('#'):
             continue
-        if line.startswith('#') or \
-            line.startswith('-i') or \
-            line.startswith('--index-url') or \
-            line.startswith('--extra-index-url') or \
-            line.startswith('-f') or line.startswith('--find-links') or \
-            line.startswith('--no-index') or line.startswith('--allow-external') or \
-            line.startswith('--allow-unverified') or line.startswith('-Z') or \
-            line.startswith('--always-unzip'):
-            # skip unsupported lines
-            continue
-        elif line.startswith('-r') or line.startswith('--requirement'):
-            # got a referenced file here, try to resolve the path
-            # if this is a tempfile, skip
-            if is_temp_file:
-                continue
-            filename = line.strip("-r ").strip("--requirement").strip()
-            # if there is a comment, remove it
-            if " #" in filename:
-                filename = filename.split(" #")[0].strip()
-            req_file_path = os.path.join(os.path.dirname(fh.name), filename)
+            
+        # Handle referenced requirement files
+        if line.startswith('-r ') or line.startswith('--requirement '):
             if resolve:
-                # recursively yield the resolved requirements
-                if os.path.exists(req_file_path):
-                    with open(req_file_path) as _fh:
-                        for req in read_requirements(_fh, resolve=True):
+                # Extract the file path
+                if line.startswith('-r '):
+                    ref_file_path = line[3:].strip()
+                else:  # --requirement
+                    ref_file_path = line[13:].strip()
+                
+                try:
+                    with open(ref_file_path, 'r') as ref_fh:
+                        # Recursively read the referenced file
+                        for req in read_requirements(ref_fh, resolve=True):
                             yield req
+                except (IOError, OSError):
+                    # If file can't be opened, yield a RequirementFile object
+                    yield RequirementFile(path=ref_file_path)
             else:
-                yield RequirementFile(path=req_file_path)
-        else:
-            try:
-                parseable_line = line
-                # multiline requirements are not parseable
-                if "\\" in line:
-                    parseable_line = line.replace("\\", "")
-                    for next_line in iter_lines(fh, num + 1):
-                        parseable_line += next_line.strip().replace("\\", "")
-                        line += "\n" + next_line
-                        if "\\" in next_line:
-                            continue
-                        break
-                req, = parse_line(parseable_line)
-                if len(req.specifier._specs) == 1 and \
-                        next(iter(req.specifier._specs))._spec[0] == "==":
-                    yield Package(key=req.name, version=next(iter(req.specifier._specs))._spec[1])
+                # If not resolving, just yield the file reference
+                if line.startswith('-r '):
+                    ref_file_path = line[3:].strip()
                 else:
-                    try:
-                        fname = fh.name
-                    except AttributeError:
-                        fname = line
-
-                    click.secho(
-                        "Warning: unpinned requirement '{req}' found in {fname}, "
-                        "unable to check.".format(req=req.name,
-                                                  fname=fname),
-                        fg="yellow",
-                        file=sys.stderr
-                    )
-            except ValueError:
-                continue
+                    ref_file_path = line[13:].strip()
+                yield RequirementFile(path=ref_file_path)
+            continue
+        
+        # Handle other pip options that should be skipped
+        if line.startswith('-') and not line.startswith('-e'):
+            continue
+            
+        # Parse the requirement line
+        try:
+            parsed_reqs = parse_line(line)
+            for req in parsed_reqs:
+                if req and hasattr(req, 'name') and req.name:
+                    yield req
+        except Exception:
+            # Skip lines that can't be parsed
+            continue
