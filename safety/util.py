@@ -9,6 +9,7 @@ RequirementFile = namedtuple("RequirementFile", ["path"])
 
 
 def read_vulnerabilities(fh):
+    """TODO: Implement this function"""
     return json.load(fh)
 
 
