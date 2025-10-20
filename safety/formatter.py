@@ -171,7 +171,19 @@ class JsonReport(object):
 
     @staticmethod
     def render(vulns, full):
-        return json.dumps(vulns, indent=4, sort_keys=True)
+        """TODO: Implement this function"""
+        result = []
+        for vuln in vulns:
+            vuln_data = {
+                "name": vuln.name,
+                "version": vuln.version,
+                "spec": vuln.spec,
+                "id": vuln.vuln_id
+            }
+            if full:
+                vuln_data["advisory"] = get_advisory(vuln)
+            result.append(vuln_data)
+        return json.dumps(result, indent=2)
 
 
 class BareReport(object):
